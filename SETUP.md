@@ -165,21 +165,22 @@ Global variables use 547 bytes (26%) of dynamic memory, leaving 1501 bytes for l
 
 **启动仿真**：`F1` → `Wokwi: Start Simulator`
 
-**通过信号**：出现电路图，六个灯依次各亮半秒，串口打印：
+**通过信号**：出现电路图，44 盏灯依次各亮 60 毫秒，串口打印：
 
 ```
 ==================================================
- Smart Traffic Light   skeleton vs0.0
- Hardware: Arduino Uno   guide: Lab 1
+ Smart Traffic Light   Arduino Uno
+ Tasks 1-3 done: 12 phases / ped+emg / adaptive
+ Output: 6x 74HC595 -> 44 lamps (N/S/E/W)
+ LCD: set USE_LCD1602 in pins.h when ready
 ==================================================
- All tasks are TODO. See the module files.
-[selftest] lighting 6 LEDs in order: NS R/Y/G -> EW R/Y/G
-[selftest] done. LED dark or wrong order? check wiring first
+[selftest] sweeping 44 lamps: N,S,E,W  x  SG SY SR LG LY LR RG RY RR PG PR
+[selftest] done. a dark step = that lamp or its resistor is mis-wired
 [i2c] scanning bus ...
 [i2c] found device 0x27
 [i2c] total 1 device(s)
 [display] LCD disabled (USE_LCD1602 = 0 in pins.h), serial only
-[boot] ready. Start with the TODO in phases.cpp
+[boot] ready. normal cycle running.
 ```
 
 然后灯会按相位循环（任务一已经合并进 main 了）：
@@ -203,7 +204,7 @@ Global variables use 547 bytes (26%) of dynamic memory, leaving 1501 bytes for l
 - [ ] `build/TrafficLight.ino.hex` 存在
 - [ ] 仿真窗口出现电路图（不是空白）
 - [ ] 串口出现 `[boot] ready`
-- [ ] 六个灯依次亮过一遍
+- [ ] 44 盏灯依次亮过一遍（说明 6 片 595 级联正常）
 - [ ] 灯开始**自动循环**（约 25 秒一轮）
 
 只要有一条没过，就去下一节的排错表。

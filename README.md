@@ -39,20 +39,21 @@
 
 ```
 ==================================================
- Smart Traffic Light   skeleton vs0.0
- Hardware: Arduino Uno   guide: Lab 1
+ Smart Traffic Light   Arduino Uno
+ Tasks 1-3 done: 12 phases / ped+emg / adaptive
+ Output: 6x 74HC595 -> 44 lamps (N/S/E/W)
+ LCD: set USE_LCD1602 in pins.h when ready
 ==================================================
- All tasks are TODO. See the module files.
-[selftest] lighting 6 LEDs in order: NS R/Y/G -> EW R/Y/G
-[selftest] done. LED dark or wrong order? check wiring first
+[selftest] sweeping 44 lamps: N,S,E,W  x  SG SY SR LG LY LR RG RY RR PG PR
+[selftest] done. a dark step = that lamp or its resistor is mis-wired
 [i2c] scanning bus ...
 [i2c] found device 0x27
 [i2c] total 1 device(s)
 [display] LCD disabled (USE_LCD1602 = 0 in pins.h), serial only
-[boot] ready. Start with the TODO in phases.cpp
+[boot] ready. normal cycle running.
 ```
 
-同时六个灯会**依次各亮 0.5 秒**。这就是硬件自检（`phasesSelfTest`）——它会告诉你
+同时 44 盏灯会**依次各亮 60 毫秒**（6 片 74HC595 逐位点亮）。这就是硬件自检（`phasesSelfTest`）——它会告诉你
 接线和下载链路是否正常。**看到这一步，环境就算通了，之后所有问题都是代码问题。**
 
 **第 3 步 · 开始写任务代码**
@@ -100,7 +101,7 @@ unsigned long calcGreenTime(float queueCm);  // 甲 提供 → 返回该方向�
 
 | 顺序 | 文件 | 要实现的函数 | 做完应该看到什么 |
 | --- | --- | --- | --- |
-| 1 | `phases.cpp` | `phasesUpdate()` | 六个灯按 南北绿→南北黄→全红→东西绿→东西黄→全红 循环；串口打印相位切换日志 |
+| 1 | `phases.cpp` | `phasesUpdate()` | 12 个相位依次循环（直行绿→黄→全红→左转绿→黄→全红，东西向同理）；串口打印相位切换日志 |
 | 2 | `trafficflow.cpp` | `readDistanceCM()`、`smoothDistance()` | 串口能打出稳定的排队距离，用手靠近会变小 |
 | 3 | `green_time.cpp` | `calcGreenTime()` | 串口打印 `[green] queue=..cm -> green=..ms`，绿灯时长随距离变化 |
 | 4 | `pedestrian.cpp` | 4 处（消抖 ×2、紧急抢占、行人插入） | 按 D2 后绿灯跑完会多一段全红；按 D3 立刻全红 + 蜂鸣器响 |
@@ -115,8 +116,8 @@ unsigned long calcGreenTime(float queueCm);  // 甲 提供 → 返回该方向�
 
 | 已实现（基础设施） | 位置 |
 | --- | --- |
-| 六个灯的引脚配置与开机自检 | `phasesInit()` / `phasesSelfTest()` |
-| 灯输出的查表法（从根上杜绝"两方向同时绿灯"） | `phasesApplyLights()` |
+| 6 片 74HC595 的引脚配置、48 位帧拼装、开机逐灯自检 | `phasesInit()` / `phasesSelfTest()` |
+| 灯输出：先四向全红、再按相位放行（从根上杜绝"两方向同时绿灯"） | `phasesApplyLights()` |
 | 相位查询、时长读写、强制跳转 | `phases.cpp` 的状态查询与控制段 |
 | 按键内部上拉 + `attachInterrupt` | `pedestrianInit()` |
 | `volatile` 标志位与紧急模式收尾 | `pedestrian.cpp` |
@@ -131,7 +132,7 @@ unsigned long calcGreenTime(float queueCm);  // 甲 提供 → 返回该方向�
 
 | 阶段 | 验收动作 | 通过标准 |
 | --- | --- | --- |
-| 环境 | 上传并打开串口 | 看到 `[boot] ready`，六个灯依次亮过 |
+| 环境 | 上传并打开串口 | 看到 `[boot] ready`，44 盏灯依次亮过一遍 |
 | 任务一 | 盯着灯看 30 秒 | 三色循环正确；**任何时刻都没有两个方向同时绿灯** |
 | 任务一 | 看串口日志 | 相位名交替出现，每条间隔与设定时长一致 |
 | 任务二 | 按住 D3 | 立刻全红 + 蜂鸣器响，约 5 秒后自动恢复正常循环 |

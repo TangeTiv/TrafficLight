@@ -35,12 +35,13 @@ void setup() {
   Serial.println();
   Serial.println(F("=================================================="));
   Serial.println(F(" Smart Traffic Light   Arduino Uno"));
-  Serial.println(F(" Tasks 1-3 done: 4-phase / ped+emg / adaptive"));
+  Serial.println(F(" Tasks 1-3 done: 12 phases / ped+emg / adaptive"));
+  Serial.println(F(" Output: 6x 74HC595 -> 44 lamps (N/S/E/W)"));
   Serial.println(F(" LCD: set USE_LCD1602 in pins.h when ready"));
   Serial.println(F("=================================================="));
 
-  phasesInit();          // 任务一(甲)：六个灯设为输出、进入初始相位、点亮
-  phasesSelfTest();      // 环境自检：六个灯依次点亮 0.5 秒，用来验证接线与下载链路
+  phasesInit();          // 任务一(甲)：初始化 6 片 595、进入初始相位、点亮
+  phasesSelfTest();      // 环境自检：44 盏灯逐一点亮 60ms，用来验证接线与下载链路
 
   pedestrianInit();      // 任务二(乙)：两个按键 + 外部中断 + 蜂鸣器
   trafficflowInit();     // 任务三(乙)：超声波引脚
