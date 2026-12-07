@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | `pins.h` | **冻结层** | 引脚、全局类型（`enum Phase`）、可调参数、编译开关 |
 | `TrafficLight.ino` | **冻结层** | `setup()` / `loop()` 骨架与调用顺序 |
-| `phases.h` / `phases.cpp` | **甲** | 任务一：四相位状态机与灯输出 |
+| `phases.h` / `phases.cpp` | **甲** | 任务一：四相位（12 状态）状态机与灯输出 |
 | `green_time.h` / `green_time.cpp` | **甲** | 任务三（算法半）：动态配时分段映射 |
 | `pedestrian.h` / `pedestrian.cpp` | **乙** | 任务二：行人过街 + 紧急车辆优先 |
 | `trafficflow.h` / `trafficflow.cpp` | **乙** | 任务三（感知半）：超声波测距与滤波 |
