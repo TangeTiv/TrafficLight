@@ -23,20 +23,33 @@ static const uint8_t kLights[6] = {
 //  用查表法而不是手写六行 digitalWrite 的原因：手写一定会漏掉某一颗灯，
 //  而"漏掉一颗红灯"的直接后果就是两个方向同时绿灯 —— 那是本题最严重的逻辑错误。
 //  查表法从根上杜绝了这件事：每一行都必须写满 6 个数。
-static const uint8_t kTable[5][6] = {
-  /* PHASE_NS_GREEN  */ { 0, 0, 1,   1, 0, 0 },   // 南北绿，东西红
-  /* PHASE_NS_YELLOW */ { 0, 1, 0,   1, 0, 0 },   // 南北黄，东西红
-  /* PHASE_EW_GREEN  */ { 1, 0, 0,   0, 0, 1 },   // 南北红，东西绿
-  /* PHASE_EW_YELLOW */ { 1, 0, 0,   0, 1, 0 },   // 南北红，东西黄
-  /* PHASE_ALL_RED   */ { 1, 0, 0,   1, 0, 0 }    // 全红（清空期 / 行人过街插入点）
+static const uint8_t kTable[PHASE_COUNT][6] = {
+  /* NS_STRAIGHT_GREEN  */ { 0, 0, 1,   1, 0, 0 },  // 南北绿，东西红
+  /* NS_STRAIGHT_YELLOW */ { 0, 1, 0,   1, 0, 0 },  // 南北黄，东西红
+  /* ALL_RED_1          */ { 1, 0, 0,   1, 0, 0 },  // 全红
+  /* NS_LEFT_GREEN      */ { 0, 0, 1,   1, 0, 0 },  // 南北绿 ← 左转复用直行的灯
+  /* NS_LEFT_YELLOW     */ { 0, 1, 0,   1, 0, 0 },  // 南北黄 ← 同上
+  /* ALL_RED_2          */ { 1, 0, 0,   1, 0, 0 },  // 全红
+  /* EW_STRAIGHT_GREEN  */ { 1, 0, 0,   0, 0, 1 },  // 南北红，东西绿
+  /* EW_STRAIGHT_YELLOW */ { 1, 0, 0,   0, 1, 0 },  // 南北红，东西黄
+  /* ALL_RED_3          */ { 1, 0, 0,   1, 0, 0 },  // 全红
+  /* EW_LEFT_GREEN      */ { 1, 0, 0,   0, 0, 1 },  // 东西绿 ← 左转复用直行的灯
+  /* EW_LEFT_YELLOW     */ { 1, 0, 0,   0, 1, 0 },  // 东西黄 ← 同上
+  /* ALL_RED_4          */ { 1, 0, 0,   1, 0, 0 }   // 全红（也是紧急/行人的插入点）
 };
 
-static const char* const kNames[5] = {
-  "NS_GREEN", "NS_YELLOW", "EW_GREEN", "EW_YELLOW", "ALL_RED"
+//  说明：硬件只有 6 个灯，所以「NS_LEFT_GREEN」和「NS_STRAIGHT_GREEN」在灯上
+//  完全一样（都是南北绿）。这两个相位靠内部状态和串口日志区分。
+//  如果以后换成 74HC595 扩展出 44 个灯，只需要改这张表和 kLights，迁移逻辑不用动。
+static const char* const kNames[PHASE_COUNT] = {
+  "NS_STRAIGHT_GREEN", "NS_STRAIGHT_YELLOW", "ALL_RED_1",
+  "NS_LEFT_GREEN",     "NS_LEFT_YELLOW",     "ALL_RED_2",
+  "EW_STRAIGHT_GREEN", "EW_STRAIGHT_YELLOW", "ALL_RED_3",
+  "EW_LEFT_GREEN",     "EW_LEFT_YELLOW",     "ALL_RED_4"
 };
 
 // --- 内部状态 --------------------------------------------------------------
-static Phase         g_phase = PHASE_NS_GREEN;
+static Phase         g_phase = PHASE_NS_STRAIGHT_GREEN;
 static unsigned long g_start = 0;              // 本相位开始的时刻
 static unsigned long g_dur   = GREEN_BASE;     // 本相位的总时长
 
@@ -49,7 +62,7 @@ void phasesInit() {
     pinMode(kLights[i], OUTPUT);
     digitalWrite(kLights[i], LOW);
   }
-  g_phase = PHASE_NS_GREEN;
+  g_phase = PHASE_NS_STRAIGHT_GREEN;
   g_dur   = GREEN_BASE;
   g_start = millis();
   phasesApplyLights();
@@ -109,7 +122,7 @@ void phasesGoto(Phase p, unsigned long durMs, unsigned long now) {
 
 const char* phasesName(Phase p) {
   uint8_t i = (uint8_t)p;
-  return (i < 5) ? kNames[i] : "?";
+  return (i < PHASE_COUNT) ? kNames[i] : "?";
 }
 
 // ============================================================================
@@ -117,29 +130,33 @@ const char* phasesName(Phase p) {
 // ============================================================================
 //  答辩会问到的四个点：
 //   1) 计时用减法 now - g_start >= g_dur，免疫 millis() 约 49.7 天的溢出。
-//   2) 两个方向都必须经过全红清空期（见图 1.3）：
-//          NS_GREEN → NS_YELLOW → ALL_RED
-//          EW_GREEN → EW_YELLOW → ALL_RED
-//      只有一边有全红是不对称的；真实路口也是每个黄灯后都要清空。
-//   3) ALL_RED 之后该放行哪个方向？5 个状态本身记不住这件事，
-//      所以用 g_nextGreen 在"进入全红"那一刻把答案存下来。
+//   2) 12 个状态构成一个完整闭环，每个绿灯后都跟「黄灯 3 秒 → 全红 2 秒」：
+//          NS 直行绿 → NS 直行黄 → 全红 → NS 左转绿 → NS 左转黄 → 全红
+//          → EW 直行绿 → EW 直行黄 → 全红 → EW 左转绿 → EW 左转黄 → 全红
+//   3) 因为是纯线性闭环，不需要记忆"全红之后去哪个方向"——
+//      这点和早期的 5 状态版本不同，那时的 ALL_RED 是共用状态，必须用
+//      g_nextGreen 存方向；现在 4 个全红各自独立，直接往下走即可。
 //   4) 迁移时四件事的顺序：g_start → g_phase → g_dur → 刷新灯。
 //      写反是经典 bug（表现为灯卡住、或跳变得飞快）。
 // ============================================================================
-static Phase g_nextGreen = PHASE_EW_GREEN;   // 全红结束后要放行的方向
-
 void phasesUpdate(unsigned long now) {
   if (now - g_start < g_dur) return;         // 没到点就立刻返回，不阻塞任何人
 
   // --- 第 1 步：决定下一个相位 ---
   Phase next;
   switch (g_phase) {
-    case PHASE_NS_GREEN:   next = PHASE_NS_YELLOW; break;
-    case PHASE_NS_YELLOW:  next = PHASE_ALL_RED;   g_nextGreen = PHASE_EW_GREEN; break;
-    case PHASE_EW_GREEN:   next = PHASE_EW_YELLOW; break;
-    case PHASE_EW_YELLOW:  next = PHASE_ALL_RED;   g_nextGreen = PHASE_NS_GREEN; break;
-    case PHASE_ALL_RED:    next = g_nextGreen;     break;  // 走"进入全红时"存下的方向
-    default:               next = PHASE_NS_GREEN;  break;  // 防御：正常不会到这里
+    case PHASE_NS_STRAIGHT_GREEN:  next = PHASE_NS_STRAIGHT_YELLOW; break;
+    case PHASE_NS_STRAIGHT_YELLOW: next = PHASE_ALL_RED_1;          break;
+    case PHASE_ALL_RED_1:          next = PHASE_NS_LEFT_GREEN;      break;
+    case PHASE_NS_LEFT_GREEN:      next = PHASE_NS_LEFT_YELLOW;     break;
+    case PHASE_NS_LEFT_YELLOW:     next = PHASE_ALL_RED_2;          break;
+    case PHASE_ALL_RED_2:          next = PHASE_EW_STRAIGHT_GREEN;  break;
+    case PHASE_EW_STRAIGHT_GREEN:  next = PHASE_EW_STRAIGHT_YELLOW; break;
+    case PHASE_EW_STRAIGHT_YELLOW: next = PHASE_ALL_RED_3;          break;
+    case PHASE_ALL_RED_3:          next = PHASE_EW_LEFT_GREEN;      break;
+    case PHASE_EW_LEFT_GREEN:      next = PHASE_EW_LEFT_YELLOW;     break;
+    case PHASE_EW_LEFT_YELLOW:     next = PHASE_ALL_RED_4;          break;
+    default:                       next = PHASE_NS_STRAIGHT_GREEN;  break;  // ALL_RED_4 + 防御
   }
 
   // --- 第 2 步：迁移，这四行的顺序不能换 ---
@@ -147,16 +164,21 @@ void phasesUpdate(unsigned long now) {
   g_phase = next;                            // ② 再换相位
 
   switch (g_phase) {                         // ③ 设本相位的时长
-    case PHASE_NS_GREEN:
-    case PHASE_EW_GREEN:   g_dur = GREEN_BASE; break;
-    case PHASE_NS_YELLOW:
-    case PHASE_EW_YELLOW:  g_dur = T_YELLOW;   break;
-    default:               g_dur = T_ALL_RED;  break;
+    case PHASE_NS_STRAIGHT_GREEN:
+    case PHASE_EW_STRAIGHT_GREEN:  g_dur = GREEN_BASE;   break;  // 会被动态配时改写
+    case PHASE_NS_LEFT_GREEN:
+    case PHASE_EW_LEFT_GREEN:      g_dur = T_LEFT_GREEN; break;  // 左转固定，不参与动态配时
+    case PHASE_NS_STRAIGHT_YELLOW:
+    case PHASE_NS_LEFT_YELLOW:
+    case PHASE_EW_STRAIGHT_YELLOW:
+    case PHASE_EW_LEFT_YELLOW:     g_dur = T_YELLOW;     break;
+    default:                       g_dur = T_ALL_RED;    break;  // 四个全红
   }
 
   phasesApplyLights();                       // ④ 立刻刷新灯
 
   // --- 第 3 步：日志，答辩演示时一眼能看出状态在动 ---
+  //  ⚠ 灯只有 6 个，直行和左转在灯上长得一样，只有这行日志能区分它们。
   Serial.print('['); Serial.print(now); Serial.print(F("] "));
   Serial.println(phasesName(g_phase));
 }

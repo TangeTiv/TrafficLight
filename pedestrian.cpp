@@ -108,6 +108,32 @@ void pedestrianInit() {
 //  任务二：请求处理
 // ============================================================================
 
+// --- 相位分类辅助 ----------------------------------------------------------
+//  12 个状态里有 4 个绿灯、4 个黄灯、4 个全红。下面三个函数用来判断
+//  "当前处在哪一类"，避免在每个地方都写一长串 || 判断。
+static bool isGreenPhase(Phase p) {
+  return p == PHASE_NS_STRAIGHT_GREEN || p == PHASE_NS_LEFT_GREEN ||
+         p == PHASE_EW_STRAIGHT_GREEN || p == PHASE_EW_LEFT_GREEN;
+}
+static bool isYellowPhase(Phase p) {
+  return p == PHASE_NS_STRAIGHT_YELLOW || p == PHASE_NS_LEFT_YELLOW ||
+         p == PHASE_EW_STRAIGHT_YELLOW || p == PHASE_EW_LEFT_YELLOW;
+}
+static bool isAllRedPhase(Phase p) {
+  return p == PHASE_ALL_RED_1 || p == PHASE_ALL_RED_2 ||
+         p == PHASE_ALL_RED_3 || p == PHASE_ALL_RED_4;
+}
+// 绿灯 → 它对应的黄灯（紧急抢占时先给黄灯缓冲）
+static Phase yellowOf(Phase green) {
+  switch (green) {
+    case PHASE_NS_STRAIGHT_GREEN: return PHASE_NS_STRAIGHT_YELLOW;
+    case PHASE_NS_LEFT_GREEN:     return PHASE_NS_LEFT_YELLOW;
+    case PHASE_EW_STRAIGHT_GREEN: return PHASE_EW_STRAIGHT_YELLOW;
+    case PHASE_EW_LEFT_GREEN:     return PHASE_EW_LEFT_YELLOW;
+    default:                      return PHASE_NS_STRAIGHT_YELLOW;
+  }
+}
+
 // 紧急车辆优先：可以打断，必须立刻
 static void handleEmergency(unsigned long now) {
   if (!g_emgRequest) return;
@@ -142,16 +168,19 @@ static void handleEmergency(unsigned long now) {
   // 瞬间转红等于让人停在路口里。真实路口的黄灯就是干这件事的：它不只是
   // "提醒减速"，而是给已经过线的车一个安全通过的窗口。
   Phase cur = phasesCurrent();
-  if (cur == PHASE_NS_GREEN || cur == PHASE_EW_GREEN) {
-    phasesGoto((cur == PHASE_NS_GREEN) ? PHASE_NS_YELLOW : PHASE_EW_YELLOW,
-               T_YELLOW, now);
-    g_emgRedSince = 0;                    // 黄灯期间不算进 5 秒
+  if (isGreenPhase(cur)) {
+    phasesGoto(yellowOf(cur), T_YELLOW, now);   // 先给该方向的黄灯缓冲
+    g_emgRedSince = 0;                          // 黄灯期间不算进 5 秒
     Serial.print(F("[emg] priority: yellow buffer first @"));
-  } else if (cur == PHASE_NS_YELLOW || cur == PHASE_EW_YELLOW) {
-    g_emgRedSince = 0;                    // 已经在黄灯里：不打断，等它自然结束
+  } else if (isYellowPhase(cur)) {
+    g_emgRedSince = 0;                          // 已经在黄灯里：不打断，等它自然结束
     Serial.print(F("[emg] priority: waiting yellow to end @"));
   } else {
-    phasesGoto(PHASE_ALL_RED, T_EMG_HOLD, now);   // 本来就是全红，直接延长
+    // 已经是某个全红：保持这个相位、重新计时 5 秒。
+    // ⚠ 这里必须用 phasesGoto（重置起点），不能用 phasesSetDuration ——
+    //   后者只改时长不改起点，g_emgRedSince 会和实际起点对不上，
+    //   导致紧急模式提前结束或拖长。
+    phasesGoto(cur, T_EMG_HOLD, now);
     g_emgRedSince = now;
     Serial.print(F("[emg] priority: all red @"));
   }
@@ -200,7 +229,7 @@ static void handlePedestrian(unsigned long now) {
   //          （提示：此刻另一个方向的绿灯还没走完黄灯。）
   //          —— 这个问题老师很可能在答辩时问你，建议写进报告。
   // --------------------------------------------------------------------------
-  if (g_pedPending && phasesCurrent() == PHASE_ALL_RED)
+  if (g_pedPending && isAllRedPhase(phasesCurrent()))
   {
     phasesSetDuration(T_PED_CROSS);
     g_pedPending = false;
@@ -216,7 +245,7 @@ void pedestrianUpdate(unsigned long now) {
     // 黄灯缓冲跑完了 —— 状态机自己从黄灯进入了全红，我们在同一轮就看到了
     // （pedestrianUpdate 排在 phasesUpdate 之后）。此刻接管这一段全红：
     // 把时长延长到 T_EMG_HOLD，并把这 5 秒的起点定在这里。
-    if (g_emgRedSince == 0 && phasesCurrent() == PHASE_ALL_RED) {
+    if (g_emgRedSince == 0 && isAllRedPhase(phasesCurrent())) {
       if (phasesDuration() < T_EMG_HOLD) {
         phasesSetDuration(T_EMG_HOLD);    // 否则 1.5 秒后就跳绿灯了，红灯和蜂鸣器不同步
       }

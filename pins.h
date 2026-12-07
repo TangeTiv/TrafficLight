@@ -64,23 +64,41 @@
 // ---------------------------------------------------------------------------
 //  8. 相位（状态机的状态集合）
 // ---------------------------------------------------------------------------
-//  正常循环：NS_GREEN → NS_YELLOW → ALL_RED → EW_GREEN → EW_YELLOW → ALL_RED → ……
-//  ALL_RED 是"全红清空期"，也是行人过街相位的插入点。
+//  12 状态，4 个绿灯相位，每个绿灯后面都跟「黄灯 3 秒 + 全红 2 秒」：
+//
+//    NS 直行绿 → NS 直行黄 → 全红 → NS 左转绿 → NS 左转黄 → 全红
+//    → EW 直行绿 → EW 直行黄 → 全红 → EW 左转绿 → EW 左转黄 → 全红 → 回到起点
+//
+//  ⚠ 硬件只有 6 个灯（南北、东西各红/黄/绿），左转与直行共用同一方向的三色灯。
+//    也就是说「NS 直行绿」和「NS 左转绿」在灯上是同一个样子，
+//    区别只体现在内部状态和串口日志里 —— 这是只有 6 个灯时的取舍。
+//
+//  ⚠ ALL_RED_4 被留作「紧急/行人的专用插入点」：它的下一个状态正好是
+//    NS_STRAIGHT_GREEN（主干道优先），紧急处理完能干净地回到主循环。
 enum Phase {
-  PHASE_NS_GREEN = 0,
-  PHASE_NS_YELLOW,
-  PHASE_EW_GREEN,
-  PHASE_EW_YELLOW,
-  PHASE_ALL_RED
+  PHASE_NS_STRAIGHT_GREEN = 0,   // 南北直行 绿
+  PHASE_NS_STRAIGHT_YELLOW,      // 南北直行 黄
+  PHASE_ALL_RED_1,               // 全红（南北内部：直行 → 左转）
+  PHASE_NS_LEFT_GREEN,           // 南北左转 绿
+  PHASE_NS_LEFT_YELLOW,          // 南北左转 黄
+  PHASE_ALL_RED_2,               // 全红（南北 → 东西）
+  PHASE_EW_STRAIGHT_GREEN,       // 东西直行 绿
+  PHASE_EW_STRAIGHT_YELLOW,      // 东西直行 黄
+  PHASE_ALL_RED_3,               // 全红（东西内部：直行 → 左转）
+  PHASE_EW_LEFT_GREEN,           // 东西左转 绿
+  PHASE_EW_LEFT_YELLOW,          // 东西左转 黄
+  PHASE_ALL_RED_4,               // 全红（东西 → 南北，回到起点）
+  PHASE_COUNT                    // 状态总数（12），不是真实状态
 };
 
 // ---------------------------------------------------------------------------
 //  9. 各相位的默认时长与上下限（毫秒）
 // ---------------------------------------------------------------------------
-#define T_YELLOW        3000UL     // 黄灯
-#define T_ALL_RED       1500UL     // 全红清空期
-#define GREEN_MIN       4000UL     // 绿灯下限（没有它会出现"饥饿"）
-#define GREEN_BASE      8000UL     // 绿灯基准值（测距失效时的退路）
-#define GREEN_MAX      20000UL     // 绿灯上限（没有它另一方向会等到崩溃）
+#define T_YELLOW        3000UL     // 黄灯（每个绿灯后都有）
+#define T_ALL_RED       2000UL     // 全红清空期（相位与相位之间）
+#define T_LEFT_GREEN    6000UL     // 左转绿灯（固定值：左转车流小于直行，不参与动态配时）
+#define GREEN_MIN       4000UL     // 直行绿灯下限（没有它会出现"饥饿"）
+#define GREEN_BASE      8000UL     // 直行绿灯基准值（测距失效时的退路）
+#define GREEN_MAX      20000UL     // 直行绿灯上限（没有它另一方向会等到崩溃）
 #define T_PED_CROSS     5000UL     // 行人过街占用全红的时长
 #define T_EMG_HOLD      5000UL     // 紧急车辆优先占用全红的时长

@@ -61,19 +61,21 @@ unsigned long calcGreenTime(float queueCm) {
 //  而且"这个方向到底放多久"会变得无法解释。
 // ============================================================================
 // 超声波只装在**南北向**路口（见指导文档 §1.6.2 接线表：TRIG=D10 / ECHO=D11）。
-// 所以只有南北绿灯能拿到车流数据。东西向没有传感器，
+// 所以只有南北**直行**绿灯能拿到车流数据。东西向没有传感器，
 // 拿南北向的排队长度去给东西向配时是错的 —— 那等于用别人的车流决定你的灯。
+// 左转绿灯也不参与动态配时：左转车流远小于直行，固定 T_LEFT_GREEN 即可。
 // ⚠ 如果实物上装反了，只改这一行。
-static const Phase kSensorPhase = PHASE_NS_GREEN;
+static const Phase kSensorPhase = PHASE_NS_STRAIGHT_GREEN;
 
 void greenTimeUpdate() {
-  static Phase lastPhase = PHASE_ALL_RED;   // 初值故意和起始相位不同，保证开机第一次也会写入
+  static Phase lastPhase = PHASE_ALL_RED_4;   // 初值故意和起始相位不同，保证开机第一次也会写入
 
   Phase p = phasesCurrent();
   if (p == lastPhase) return;               // 相位没变 → 什么都不做
   lastPhase = p;
 
-  if (p != PHASE_NS_GREEN && p != PHASE_EW_GREEN) return;   // 只处理绿灯相位
+  // 只处理「直行绿灯」。左转绿是固定时长，不参与动态配时。
+  if (p != PHASE_NS_STRAIGHT_GREEN && p != PHASE_EW_STRAIGHT_GREEN) return;
 
   unsigned long ms;
   if (p == kSensorPhase) {
